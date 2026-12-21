@@ -568,6 +568,7 @@
   }
   .edit-box h2 { margin: 0 0 8px; font-size: 16px; font-weight: 800; }
   .lock-desc { margin: 0 0 12px; font-size: 13px; color: #4b5563; line-height: 1.5; }
+  .share-warn-desc { margin: 0 0 12px; font-size: 14px; color: #b91c1c; font-weight: 700; line-height: 1.5; }
   .lock-err { display: none; margin: -4px 0 10px; font-size: 12px; color: #dc2626; font-weight: 600; }
   .edit-label { display: block; font-size: 12px; font-weight: 700; color: #374151; margin-bottom: 4px; }
   .edit-input, .edit-textarea {
@@ -744,6 +745,17 @@
     <div class="lock-err" id="lockErr">암호가 올바르지 않습니다. 다시 확인해 주세요.</div>
     <div class="edit-btns">
       <button type="button" class="edit-save" id="lockSubmitBtn">열기</button>
+    </div>
+  </div>
+</div>
+
+<div class="edit-modal" id="shareWarnModal">
+  <div class="edit-box">
+    <h2>⚠️ 공유 주의</h2>
+    <p class="share-warn-desc">공유된 정보는 회수 불가합니다. 공유시 유의하세요!</p>
+    <div class="edit-btns">
+      <button type="button" class="edit-cancel" id="shareWarnCancelBtn">취소</button>
+      <button type="button" class="edit-save" id="shareWarnOkBtn">확인</button>
     </div>
   </div>
 </div>
@@ -1096,18 +1108,61 @@ document.getElementById("exitSharedBtn").addEventListener("click", () => {
   window.location.href = window.location.pathname;
 });
 
-document.getElementById("shareLinkBtn").addEventListener("click", async () => {
+let pendingShare = null;
+
+function legacyCopyText(text) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => legacyCopyText(text));
+  }
+  return Promise.resolve(legacyCopyText(text));
+}
+
+document.getElementById("shareLinkBtn").addEventListener("click", () => {
   const targets = saved.filter(x => x.share !== false);
   if (!targets.length) {
     alert("공유할 마커를 하나 이상 체크해 주세요.");
     return;
   }
   const url = window.location.origin + window.location.pathname + "#s=" + encodeShareData(targets);
-  try {
-    await navigator.clipboard.writeText(url);
-    alert(`체크된 ${targets.length}개 마커의 공유 링크를 복사했어요!\n카톡 등에 붙여넣어 보내시면 상대방도 똑같이 볼 수 있습니다.`);
-  } catch (_) {
-    prompt("아래 공유 링크를 복사하세요:", url);
+  pendingShare = { url, count: targets.length };
+  document.getElementById("shareWarnModal").classList.add("open");
+});
+
+document.getElementById("shareWarnCancelBtn").addEventListener("click", () => {
+  pendingShare = null;
+  document.getElementById("shareWarnModal").classList.remove("open");
+});
+
+document.getElementById("shareWarnOkBtn").addEventListener("click", async () => {
+  const share = pendingShare;
+  pendingShare = null;
+  document.getElementById("shareWarnModal").classList.remove("open");
+  if (!share) return;
+  const ok = await copyTextToClipboard(share.url);
+  if (ok) {
+    alert(`체크된 ${share.count}개 마커의 공유 링크를 복사했어요!\n카톡 등에 붙여넣어 보내시면 상대방도 똑같이 볼 수 있습니다.`);
+  } else {
+    prompt("아래 공유 링크를 복사하세요:", share.url);
   }
 });
 
