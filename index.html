@@ -615,6 +615,8 @@
     .map-wrap { height: 52%; }
     .search-results { max-height: 120px; }
     .marker-list { min-height: 64px; }
+    /* 상세정보 박스가 열려 있는 동안에는 우하단 FAB이 박스·X 버튼을 가리지 않도록 잠시 숨긴다 */
+    .map-wrap.detail-open .map-fab-group { visibility: hidden; pointer-events: none; }
   }
 </style>
 </head>
@@ -3331,6 +3333,20 @@ document.getElementById("clearBtn").addEventListener("click", () => {
     renderAll(false);
   }
 });
+
+/* 상세정보 박스(내 마커·검색·주변상권·담배/의약품)가 지도에 떠 있는 동안 map-wrap에 detail-open 클래스 — 모바일에서 FAB이 X 버튼을 가리지 않게 */
+(function syncDetailOpenClass() {
+  const mapWrap = document.querySelector(".map-wrap");
+  const mapEl = document.getElementById("map");
+  if (!mapWrap || !mapEl) return;
+  const sync = () => {
+    mapWrap.classList.toggle("detail-open", !!mapEl.querySelector(".iw-card, .nb-info-card, .ly-info-card"));
+  };
+  try {
+    new MutationObserver(sync).observe(mapEl, { childList: true, subtree: true });
+  } catch (_) {}
+  sync();
+})();
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
