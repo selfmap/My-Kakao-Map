@@ -291,11 +291,24 @@
   .nb-info-wrap:not(.below) .nb-info-card::after { bottom: -8px; border-top: 8px solid #ffffff; }
   .nb-info-wrap.below .nb-info-card::after { top: -8px; border-bottom: 8px solid #ffffff; }
   .nb-info { position: relative; padding: 9px 12px 10px; font-size: 12.5px; line-height: 1.45; }
+  /* 상세정보 박스 우측 상단 닫기(X) 버튼 — 모든 상세정보 박스(내 마커·검색·주변상권·담배/의약품) 공통 */
   .nb-info-x {
-    position: absolute; top: 3px; right: 5px; border: none; background: transparent;
-    color: #9ca3af; font-size: 12px; cursor: pointer; padding: 2px 5px;
+    position: absolute; top: 4px; right: 4px; z-index: 3;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; padding: 0; margin: 0; border: none; border-radius: 8px;
+    background: transparent; color: #6b7280; font-family: inherit;
+    font-size: 15px; font-weight: 800; line-height: 1; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   }
-  .nb-info-name { font-size: 14px; font-weight: 800; padding-right: 16px; word-break: break-all; }
+  .nb-info-x:hover { background: #f3f4f6; color: #111827; }
+  .nb-info-x:active { background: #e5e7eb; color: #111827; }
+  .nb-info-x:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+  .nb-info-name { font-size: 14px; font-weight: 800; padding-right: 34px; word-break: break-all; }
+  /* 내 마커 상세정보(카카오 InfoWindow) */
+  .iw-card { position: relative; padding: 7px 10px 8px; font-size: 13px; min-width: 150px; }
+  .iw-title { padding-right: 32px; word-break: break-all; }
+  .iw-memo { color: #4b5563; margin-top: 2px; white-space: pre-wrap; word-break: break-all; }
+  .iw-acts { margin-top: 6px; display: flex; gap: 4px; }
   .nb-info-cat { color: #b45309; font-weight: 700; font-size: 11.5px; margin-top: 1px; }
   .nb-info-addr, .nb-info-phone { color: #4b5563; font-size: 11.5px; margin-top: 3px; word-break: break-all; }
   .nb-info-acts { display: flex; gap: 5px; margin-top: 8px; flex-wrap: wrap; }
@@ -365,12 +378,18 @@
   }
   .ly-info-wrap:not(.below) .ly-info-card::after { bottom: -8px; border-top: 8px solid #ffffff; }
   .ly-info-wrap.below .ly-info-card::after { top: -8px; border-bottom: 8px solid #ffffff; }
-  .ly-info-card .nb-info-x { z-index: 3; color: #6b7280; font-size: 13px; padding: 3px 6px; }
+  .ly-info-card .nb-info-x { z-index: 3; }
   .ly-info-scroll { padding: 9px 12px 10px; max-height: 300px; overflow-y: auto; font-size: 12.5px; line-height: 1.45; scrollbar-width: thin; }
   .ly-info-scroll::-webkit-scrollbar { width: 5px; }
   .ly-info-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
   .ly-sec + .ly-sec { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e5e7eb; }
-  .ly-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; padding-right: 20px; }
+  .ly-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; padding-right: 32px; }
+  @media (pointer: coarse) {
+    .nb-info-x { width: 40px; height: 40px; font-size: 17px; }
+    .nb-info-name { padding-right: 40px; }
+    .iw-title { padding-right: 38px; }
+    .ly-sec-head { padding-right: 38px; }
+  }
   .ly-chip {
     display: inline-flex; align-items: center; gap: 4px;
     font-size: 11.5px; font-weight: 800; color: #ffffff; padding: 2px 8px; border-radius: 999px;
@@ -1345,6 +1364,15 @@ function addSavedMarker(item) {
   map.panTo(new kakao.maps.LatLng(item.lat, item.lng));
 }
 
+/* 내 마커 상세정보 InfoWindow 닫기(X) — 마커는 그대로 두고 상세정보 박스만 닫는다 */
+function closeMarkerInfo(e) {
+  if (e) {
+    e.stopPropagation();
+    e.preventDefault();
+  }
+  if (infowindow) infowindow.close();
+}
+
 function renderAll(fitBounds) {
   kakaoMarkers.forEach(m => m.setMap(null));
   kakaoMarkers = [];
@@ -1369,10 +1397,11 @@ function renderAll(fitBounds) {
       closeLayerInfo();
       closeSearchInfo();
       infowindow.setContent(
-        '<div style="padding:7px 10px;font-size:13px;min-width:150px;">' +
-        '<strong>' + escapeHtml(item.title) + '</strong>' +
-        (item.memo ? '<div style="color:#4b5563;margin-top:2px;white-space:pre-wrap;">' + escapeHtml(item.memo) + '</div>' : '') +
-        '<div style="margin-top:6px;display:flex;gap:4px;">' +
+        '<div class="iw-card">' +
+        '<button type="button" class="nb-info-x" aria-label="상세정보 닫기" title="닫기" onclick="closeMarkerInfo(event)">✕</button>' +
+        '<div class="iw-title"><strong>' + escapeHtml(item.title) + '</strong></div>' +
+        (item.memo ? '<div class="iw-memo">' + escapeHtml(item.memo) + '</div>' : '') +
+        '<div class="iw-acts">' +
         (!isSharedView ? '<button onclick="openEditModal(' + item.id + ')" style="border:none;background:#e5e7eb;color:#111827;border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer;">수정</button>' : '') +
         '<button onclick="openRoadview(' + item.lat + ',' + item.lng + ',\'' + escapeHtml(item.title).replace(/'/g, "") + '\')" style="border:none;background:#1d4ed8;color:#fff;border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer;">로드뷰</button>' +
         '</div></div>'
@@ -2111,7 +2140,7 @@ function openSearchInfo(idx) {
   closeSearchInfo();
 
   const catText = categoryLabel(p.category);
-  let html = '<button type="button" class="nb-info-x">✕</button>';
+  let html = '<button type="button" class="nb-info-x" aria-label="상세정보 닫기" title="닫기">✕</button>';
   html += '<div class="nb-info-name">' + escapeHtml(p.name) + '</div>';
   if (catText) html += '<div class="nb-info-cat">' + escapeHtml(catText) + '</div>';
   if (p.addr) html += '<div class="nb-info-addr">📍 ' + escapeHtml(p.addr) + '</div>';
@@ -2133,7 +2162,8 @@ function openSearchInfo(idx) {
   info.innerHTML = html;
   card.appendChild(info);
 
-  info.querySelector(".nb-info-x").addEventListener("click", () => {
+  info.querySelector(".nb-info-x").addEventListener("click", (e) => {
+    e.stopPropagation();
     closeSearchInfo();
     document.querySelectorAll("#searchResults .sr-item.active").forEach(el => el.classList.remove("active"));
     searchOverlays.forEach(o => { if (o._wrap) o._wrap.classList.remove("active"); });
@@ -2368,7 +2398,7 @@ function openNearbyInfo(idx, pinOverlay) {
     : ((nbActive && nbActive.label) || "장소");
   const addr = p.road_address_name || p.address_name || "";
 
-  let html = '<button type="button" class="nb-info-x">✕</button>';
+  let html = '<button type="button" class="nb-info-x" aria-label="상세정보 닫기" title="닫기">✕</button>';
   html += '<div class="nb-info-name">' + escapeHtml(p.place_name || "장소") + '</div>';
   html += '<div class="nb-info-cat">' + escapeHtml(catText) + '</div>';
   if (addr) html += '<div class="nb-info-addr">📍 ' + escapeHtml(addr) + '</div>';
@@ -2389,7 +2419,7 @@ function openNearbyInfo(idx, pinOverlay) {
   info.innerHTML = html;
   card.appendChild(info);
 
-  info.querySelector(".nb-info-x").addEventListener("click", closeNearbyInfo);
+  info.querySelector(".nb-info-x").addEventListener("click", (e) => { e.stopPropagation(); closeNearbyInfo(); });
   const saveBtn = info.querySelector(".nb-info-btn");
   if (saveBtn) saveBtn.addEventListener("click", () => saveNearbyPlace(idx));
 
@@ -2809,7 +2839,9 @@ function openLayerInfo(group, pinOverlay) {
   closeBtn.type = "button";
   closeBtn.className = "nb-info-x";
   closeBtn.textContent = "✕";
-  closeBtn.addEventListener("click", closeLayerInfo);
+  closeBtn.setAttribute("aria-label", "상세정보 닫기");
+  closeBtn.title = "닫기";
+  closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeLayerInfo(); });
   card.appendChild(closeBtn);
   const scroll = document.createElement("div");
   scroll.className = "ly-info-scroll";
