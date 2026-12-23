@@ -1109,6 +1109,7 @@ document.getElementById("exitSharedBtn").addEventListener("click", () => {
 });
 
 let pendingShare = null;
+let shareBusy = false;
 
 function legacyCopyText(text) {
   try {
@@ -1148,21 +1149,69 @@ document.getElementById("shareLinkBtn").addEventListener("click", () => {
   document.getElementById("shareWarnModal").classList.add("open");
 });
 
-document.getElementById("shareWarnCancelBtn").addEventListener("click", () => {
+const shareWarnOkBtn = document.getElementById("shareWarnOkBtn");
+const shareWarnCancelBtn = document.getElementById("shareWarnCancelBtn");
+
+function setShareBusy(busy) {
+  shareBusy = busy;
+  shareWarnOkBtn.disabled = busy;
+  shareWarnCancelBtn.disabled = busy;
+  shareWarnOkBtn.textContent = busy ? "단축 중..." : "확인";
+}
+
+/* is.gd URL 단축: 성공하면 https://is.gd/xxxx, 실패·초과·타임아웃이면 null을 돌려준다. */
+async function shortenShareUrl(longUrl) {
+  if (longUrl.length >= 5000) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch("https://is.gd/create.php?format=json&url=" + encodeURIComponent(longUrl), {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store"
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data.shorturl === "string" && /^https:\/\/is\.gd\/[A-Za-z0-9]+$/.test(data.shorturl)) {
+      return data.shorturl;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+shareWarnCancelBtn.addEventListener("click", () => {
+  if (shareBusy) return;
   pendingShare = null;
   document.getElementById("shareWarnModal").classList.remove("open");
 });
 
-document.getElementById("shareWarnOkBtn").addEventListener("click", async () => {
+shareWarnOkBtn.addEventListener("click", async () => {
+  if (shareBusy) return;
   const share = pendingShare;
+  if (!share) return;
+  setShareBusy(true);
+  let shortUrl = null;
+  try {
+    shortUrl = await shortenShareUrl(share.url);
+  } finally {
+    setShareBusy(false);
+  }
   pendingShare = null;
   document.getElementById("shareWarnModal").classList.remove("open");
-  if (!share) return;
-  const ok = await copyTextToClipboard(share.url);
-  if (ok) {
-    alert(`체크된 ${share.count}개 마커의 공유 링크를 복사했어요!\n카톡 등에 붙여넣어 보내시면 상대방도 똑같이 볼 수 있습니다.`);
+  const targetUrl = shortUrl || share.url;
+  const ok = await copyTextToClipboard(targetUrl);
+  if (!ok) {
+    prompt("아래 주소를 복사해 주세요", targetUrl);
+    return;
+  }
+  if (shortUrl) {
+    nbToast(`🔗 단축 주소를 복사했어요 · ${shortUrl}`);
   } else {
-    prompt("아래 공유 링크를 복사하세요:", share.url);
+    nbToast(`⚠️ 주소 단축에 실패해 원본 링크를 복사했어요 · ${share.count}개 마커`);
   }
 });
 
