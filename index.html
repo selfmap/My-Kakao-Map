@@ -304,11 +304,33 @@
   .nb-info-x:active { background: #e5e7eb; color: #111827; }
   .nb-info-x:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
   .nb-info-name { font-size: 14px; font-weight: 800; padding-right: 34px; word-break: break-all; }
-  /* 내 마커 상세정보(카카오 InfoWindow) */
-  .iw-card { position: relative; padding: 7px 10px 8px; font-size: 13px; min-width: 150px; }
-  .iw-title { padding-right: 32px; word-break: break-all; }
+  /* 내 마커 상세정보 (직접 그리는 팝업 — 카카오 InfoWindow는 외곽 박스 안쪽이 2px 좁아져 내용이 줄바꿈되며 버튼이 박스 밖으로 삐져나왔다) */
+  .iw-wrap { padding-bottom: 34px; }
+  .iw-wrap.below { padding-bottom: 0; padding-top: 14px; }
+  .iw-card {
+    position: relative; box-sizing: border-box;
+    width: max-content; min-width: 170px; max-width: min(320px, calc(100vw - 32px));
+    padding: 8px 11px 9px; font-size: 13px; line-height: 1.45; white-space: normal;
+    background: #ffffff; border: 1px solid rgba(0,0,0,0.07); border-radius: 12px;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.26);
+  }
+  .iw-card::after {
+    content: ""; position: absolute; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent;
+  }
+  .iw-wrap:not(.below) .iw-card::after { bottom: -8px; border-top: 8px solid #ffffff; }
+  .iw-wrap.below .iw-card::after { top: -8px; border-bottom: 8px solid #ffffff; }
+  .iw-title { padding-right: 34px; word-break: break-all; }
   .iw-memo { color: #4b5563; margin-top: 2px; white-space: pre-wrap; word-break: break-all; }
-  .iw-acts { margin-top: 6px; display: flex; gap: 4px; }
+  .iw-acts { margin-top: 6px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+  .iw-act-btn {
+    border: none; border-radius: 6px; padding: 5px 9px; font-size: 11px; font-weight: 700;
+    font-family: inherit; cursor: pointer; white-space: nowrap; flex: 0 0 auto;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .iw-act-edit { background: #e5e7eb; color: #111827; }
+  .iw-act-rv { background: #1d4ed8; color: #ffffff; }
+  .iw-act-btn:active { filter: brightness(0.93); }
   .nb-info-cat { color: #b45309; font-weight: 700; font-size: 11.5px; margin-top: 1px; }
   .nb-info-addr, .nb-info-phone { color: #4b5563; font-size: 11.5px; margin-top: 3px; word-break: break-all; }
   .nb-info-acts { display: flex; gap: 5px; margin-top: 8px; flex-wrap: wrap; }
@@ -790,7 +812,7 @@ let kakaoMarkers = [];
 let myLocOverlay = null;
 let roadviewMode = false;
 let editingId = null;
-let map, ps, geocoder, infowindow, roadview, rvClient;
+let map, ps, geocoder, roadview, rvClient;
 
 /* 초기 현재 위치 */
 let autoLocating = false;
@@ -802,6 +824,7 @@ let pendingFitBounds = false;
 let searchPlaces = [];
 let searchOverlays = [];
 let searchInfoOverlay = null;
+let markerInfoOverlay = null;
 let searchActiveIdx = -1;
 let searchSeq = 0;
 
@@ -1064,7 +1087,6 @@ if (typeof kakao === "undefined" || !kakao.maps) {
   // Places에 지도를 연결해야 useMapBounds: true 가 현재 지도 영역 기준으로 검색된다.
   ps = new kakao.maps.services.Places(map);
   geocoder = new kakao.maps.services.Geocoder();
-  infowindow = new kakao.maps.InfoWindow({ zIndex: 10 });
   rvClient = new kakao.maps.RoadviewClient();
 
   kakao.maps.event.addListener(map, "click", function(mouseEvent) {
@@ -1279,7 +1301,7 @@ document.getElementById("editSaveBtn").addEventListener("click", () => {
     item.title = newTitle;
     item.memo = document.getElementById("editMemo").value.trim();
     saveStore();
-    infowindow.close();
+    closeMarkerInfo();
     renderAll(false);
   }
   editingId = null;
@@ -1366,13 +1388,87 @@ function addSavedMarker(item) {
   map.panTo(new kakao.maps.LatLng(item.lat, item.lng));
 }
 
-/* 내 마커 상세정보 InfoWindow 닫기(X) — 마커는 그대로 두고 상세정보 박스만 닫는다 */
+/* 내 마커 상세정보 팝업 닫기(X) — 마커는 그대로 두고 상세정보 박스만 닫는다.
+   카카오 InfoWindow는 외곽 박스(1px 테두리) 크기를 내용 크기로 고정해 안쪽 폭이 2px 좁아지고,
+   그때문에 메모가 한 줄 더 접히며 수정·로드뷰 버튼이 박스 밖으로 삐져나왔다.
+   그래서 다른 상세정보 박스(검색·주변상권·담배/의약품)처럼 CustomOverlay 카드로 직접 그린다. */
 function closeMarkerInfo(e) {
   if (e) {
     e.stopPropagation();
     e.preventDefault();
   }
-  if (infowindow) infowindow.close();
+  if (markerInfoOverlay) {
+    markerInfoOverlay.setMap(null);
+    markerInfoOverlay = null;
+  }
+}
+
+function openMarkerInfo(item, pos) {
+  closeMarkerInfo();
+  const wrap = document.createElement("div");
+  wrap.className = "iw-wrap";
+  const card = document.createElement("div");
+  card.className = "iw-card";
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "nb-info-x";
+  closeBtn.setAttribute("aria-label", "상세정보 닫기");
+  closeBtn.title = "닫기";
+  closeBtn.textContent = "✕";
+  closeBtn.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); closeMarkerInfo(); });
+  card.appendChild(closeBtn);
+
+  const titleEl = document.createElement("div");
+  titleEl.className = "iw-title";
+  const strong = document.createElement("strong");
+  strong.textContent = item.title;
+  titleEl.appendChild(strong);
+  card.appendChild(titleEl);
+
+  if (item.memo) {
+    const memoEl = document.createElement("div");
+    memoEl.className = "iw-memo";
+    memoEl.textContent = item.memo;
+    card.appendChild(memoEl);
+  }
+
+  const acts = document.createElement("div");
+  acts.className = "iw-acts";
+  if (!isSharedView) {
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "iw-act-btn iw-act-edit";
+    editBtn.textContent = "수정";
+    editBtn.addEventListener("click", (e) => { e.stopPropagation(); openEditModal(item.id); });
+    acts.appendChild(editBtn);
+  }
+  const rvBtn = document.createElement("button");
+  rvBtn.type = "button";
+  rvBtn.className = "iw-act-btn iw-act-rv";
+  rvBtn.textContent = "로드뷰";
+  rvBtn.addEventListener("click", (e) => { e.stopPropagation(); openRoadview(item.lat, item.lng, item.title); });
+  acts.appendChild(rvBtn);
+  card.appendChild(acts);
+
+  // 마커가 화면 위쪽에 있으면 팝업을 아래에 띄워 상단 주변상권 바에 가리지 않게 한다.
+  let below = false;
+  try {
+    const cp = map.getProjection().containerPointFromCoords(pos);
+    below = cp.y < 200;
+  } catch (_) {}
+  wrap.classList.toggle("below", below);
+  wrap.appendChild(card);
+
+  markerInfoOverlay = new kakao.maps.CustomOverlay({
+    map: map,
+    position: pos,
+    content: wrap,
+    xAnchor: 0.5,
+    yAnchor: below ? 0 : 1,
+    zIndex: 28,
+    clickable: true
+  });
 }
 
 function renderAll(fitBounds) {
@@ -1398,17 +1494,7 @@ function renderAll(fitBounds) {
       closeNearbyInfo();
       closeLayerInfo();
       closeSearchInfo();
-      infowindow.setContent(
-        '<div class="iw-card">' +
-        '<button type="button" class="nb-info-x" aria-label="상세정보 닫기" title="닫기" onclick="closeMarkerInfo(event)">✕</button>' +
-        '<div class="iw-title"><strong>' + escapeHtml(item.title) + '</strong></div>' +
-        (item.memo ? '<div class="iw-memo">' + escapeHtml(item.memo) + '</div>' : '') +
-        '<div class="iw-acts">' +
-        (!isSharedView ? '<button onclick="openEditModal(' + item.id + ')" style="border:none;background:#e5e7eb;color:#111827;border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer;">수정</button>' : '') +
-        '<button onclick="openRoadview(' + item.lat + ',' + item.lng + ',\'' + escapeHtml(item.title).replace(/'/g, "") + '\')" style="border:none;background:#1d4ed8;color:#fff;border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer;">로드뷰</button>' +
-        '</div></div>'
-      );
-      infowindow.open(map, marker);
+      openMarkerInfo(item, pos);
     });
     kakaoMarkers.push(marker);
 
@@ -1443,7 +1529,7 @@ function renderAll(fitBounds) {
         saved = saved.filter(x => x.id !== item.id);
         viewMarkers = saved;
         saveStore();
-        infowindow.close();
+        closeMarkerInfo();
         renderAll(false);
       });
     }
@@ -1612,7 +1698,7 @@ function lpBlocked() {
 
 function lpIgnoreTarget(t) {
   if (!t || !t.closest) return false;
-  if (t.closest(".sr-pin-wrap, .nb-info-wrap, .nb-pin-wrap, .ly-pin-wrap, .ly-info-wrap, .dist-sum-wrap, .lp-pop-wrap, .lp-pin-wrap")) return true;
+  if (t.closest(".sr-pin-wrap, .nb-info-wrap, .iw-wrap, .nb-pin-wrap, .ly-pin-wrap, .ly-info-wrap, .dist-sum-wrap, .lp-pop-wrap, .lp-pin-wrap")) return true;
   if (t.closest("button, a, input, textarea, select, label")) return true;
   return false;
 }
@@ -1664,7 +1750,7 @@ function lpFire(latlng) {
   closeNearbyInfo();
   closeLayerInfo();
   closeSearchInfo();
-  if (infowindow) infowindow.close();
+  closeMarkerInfo();
   lpFiredAt = Date.now();
   lpPressLatLng = latlng;
 
@@ -2058,7 +2144,7 @@ function finishSearch(list, kw) {
     setSearchStatus("검색 결과가 없습니다. 장소명이나 주소를 바꿔 보세요.");
     return;
   }
-  if (infowindow) infowindow.close();
+  closeMarkerInfo();
   searchPlaces = list;
   setSearchStatus("🔎 '" + kw + "' 검색 결과 " + list.length + "곳");
   const bounds = new kakao.maps.LatLngBounds();
@@ -2138,7 +2224,7 @@ function openSearchInfo(idx) {
   if (!p) return;
   closeNearbyInfo();
   closeLayerInfo();
-  if (infowindow) infowindow.close();
+  closeMarkerInfo();
   closeSearchInfo();
 
   const catText = categoryLabel(p.category);
@@ -2280,7 +2366,7 @@ function clearNearbyPins() {
   nbOverlays.forEach(o => o.setMap(null));
   nbOverlays = [];
   nbPlaces = [];
-  if (infowindow) infowindow.close();
+  closeMarkerInfo();
 }
 
 function setNearbyActive(active) {
@@ -2392,7 +2478,7 @@ function openNearbyInfo(idx, pinOverlay) {
   closeNearbyInfo();
   closeLayerInfo();
   closeSearchInfo();
-  if (infowindow) infowindow.close();
+  closeMarkerInfo();
 
   const catParts = (p.category_name || "").split(">").map(s => s.trim()).filter(Boolean);
   const catText = catParts.length
@@ -2834,7 +2920,7 @@ function openLayerInfo(group, pinOverlay) {
   closeNearbyInfo();
   closeLayerInfo();
   closeSearchInfo();
-  if (infowindow) infowindow.close();
+  closeMarkerInfo();
   const card = document.createElement("div");
   card.className = "ly-info-card";
   const closeBtn = document.createElement("button");
