@@ -452,6 +452,16 @@
   @media (pointer: coarse) {
     .ly-item-head { padding-right: 38px; }
   }
+  /* 지도 클릭 → 주변 대표 상호 팝업 (담배·의약품 .ly-info-card 구조 재사용) */
+  .poi-sec-title { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 800; color: #111827; word-break: break-all; }
+  .poi-item-catrow { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 2px; }
+  .poi-item-cat { min-width: 0; font-size: 11.5px; font-weight: 700; color: #b45309; word-break: break-all; }
+  .poi-item-dist { flex: 0 0 auto; font-size: 11px; font-weight: 800; color: #1d4ed8; white-space: nowrap; }
+  .poi-item-phone { margin-top: 2px; font-size: 11.5px; color: #4b5563; word-break: break-all; }
+  .poi-item-phone a { color: #1d4ed8; font-weight: 700; text-decoration: none; }
+  .poi-item-phone a:hover { text-decoration: underline; }
+  .ly-act-kakao { display: inline-block; background: #fee500; color: #191919; text-decoration: none; }
+  .ly-act-kakao:active { filter: brightness(0.95); }
 
   /* ===== 거리 측정(줄자) ===== */
   .map-wrap.dist-active .map-fab-group { display: none; }
@@ -1107,7 +1117,8 @@ if (typeof kakao === "undefined" || !kakao.maps) {
   rvClient = new kakao.maps.RoadviewClient();
 
   kakao.maps.event.addListener(map, "click", function(mouseEvent) {
-    // 빈 지도 클릭으로는 마커를 추가하지 않는다. (거리 측정·로드뷰 모드에서만 동작)
+    // 빈 지도 클릭으로는 마커를 추가하지 않는다.
+    // 거리 측정·로드뷰 모드에서는 기존 동작, 일반 모드에서는 주변 대표 상호 팝업을 연다.
     const latlng = mouseEvent.latLng;
     if (distMode) {
       addDistancePoint(latlng);
@@ -1115,7 +1126,14 @@ if (typeof kakao === "undefined" || !kakao.maps) {
     }
     if (roadviewMode) {
       openRoadview(latlng.getLat(), latlng.getLng(), "선택한 위치 로드뷰");
+      return;
     }
+    // 방금 롱프레스로 팝업을 띄웠거나 롱프레스 팝업이 열려 있으면 무시
+    if (Date.now() - lpFiredAt < 1000) return;
+    if (lpPopup || lpPopupEl) return;
+    // 이미 열린 팝업·핀·버튼을 누른 클릭은 무시
+    if (Date.now() - poiOverlayClickAt < 800) return;
+    searchPoiAt(latlng);
   });
 
   // 거리 측정: PC 마우스 이동 시 점선 미리보기, 우클릭으로 측정 완료
@@ -1421,6 +1439,7 @@ function closeMarkerInfo(e) {
 }
 
 function openMarkerInfo(item, pos) {
+  cancelPoiInfo();
   closeMarkerInfo();
   const wrap = document.createElement("div");
   wrap.className = "iw-wrap";
@@ -1764,6 +1783,7 @@ function lpFireAtPoint(px, py) {
 function lpFire(latlng) {
   if (lpBlocked()) return;
   closeLongPressPopup();
+  cancelPoiInfo();
   closeNearbyInfo();
   closeLayerInfo();
   closeSearchInfo();
@@ -2239,6 +2259,7 @@ function selectSearchResult(idx) {
 function openSearchInfo(idx) {
   const p = searchPlaces[idx];
   if (!p) return;
+  cancelPoiInfo();
   closeNearbyInfo();
   closeLayerInfo();
   closeMarkerInfo();
@@ -2492,6 +2513,7 @@ function renderNearbyPins(list) {
 function openNearbyInfo(idx, pinOverlay) {
   const p = nbPlaces[idx];
   if (!p) return;
+  cancelPoiInfo();
   closeNearbyInfo();
   closeLayerInfo();
   closeSearchInfo();
@@ -2934,6 +2956,7 @@ function layerDrawMarker(group) {
 }
 
 function openLayerInfo(group, pinOverlay) {
+  cancelPoiInfo();
   closeNearbyInfo();
   closeLayerInfo();
   closeSearchInfo();
@@ -3046,7 +3069,19 @@ function openLayerInfo(group, pinOverlay) {
     card.addEventListener(evt, e => e.stopPropagation(), evt === "touchstart" || evt === "wheel" ? { passive: true } : undefined);
   });
 
-  const pos = pinOverlay.getPosition();
+  layerInfoOverlay = mountLyInfoCard(card, scroll, pinOverlay.getPosition());
+}
+
+function closeLayerInfo() {
+  if (layerInfoOverlay) {
+    layerInfoOverlay.setMap(null);
+    layerInfoOverlay = null;
+  }
+}
+
+/* .ly-info-card를 클릭 지점 위/아래에 띄우는 공통 배치 — 담배·의약품 팝업과 지도 클릭 상호 팝업이 함께 쓴다.
+   카드 실제 폭을 재서 화면 가장자리 밖으로 넘치지 않도록 xAnchor와 화살표 위치를 맞춘다. */
+function mountLyInfoCard(card, scroll, pos) {
   let below = false;
   let xAnchor = 0.5;
   let arrowLeft = "50%";
@@ -3072,7 +3107,6 @@ function openLayerInfo(group, pinOverlay) {
   const wrap = document.createElement("div");
   wrap.className = "ly-info-wrap" + (below ? " below" : "");
   wrap.appendChild(card);
-  // 카드 실제 폭을 재서(잠시 문서에 붙여 측정) 화면 가장자리 밖으로 넘치지 않도록 xAnchor와 화살표 위치를 맞춘다.
   try {
     if (cp && W > 0) {
       wrap.style.cssText = "position:absolute;left:-9999px;top:-9999px;visibility:hidden;";
@@ -3097,7 +3131,7 @@ function openLayerInfo(group, pinOverlay) {
     }
   } catch (_) {}
   card.style.setProperty("--ly-arrow", arrowLeft);
-  layerInfoOverlay = new kakao.maps.CustomOverlay({
+  return new kakao.maps.CustomOverlay({
     map: map,
     position: pos,
     content: wrap,
@@ -3108,11 +3142,272 @@ function openLayerInfo(group, pinOverlay) {
   });
 }
 
-function closeLayerInfo() {
-  if (layerInfoOverlay) {
-    layerInfoOverlay.setMap(null);
-    layerInfoOverlay = null;
+/* ===== 지도 클릭 → 주변 대표 상호 조회 팝업 (카카오 Places 카테고리 검색) =====
+   카카오맵 배경 지도의 상호 글자는 라스터 타일이라 클릭 이벤트가 없다.
+   그래서 클릭한 좌표를 기준으로 주요 업종을 반경 20~40m(줌 레벨별)로 병렬 조회해 모으고,
+   id 기준 중복을 제거한 뒤 클릭 지점에서 가까운 순서로 최대 5곳을 담배·의약품 팝업(.ly-info-card)과
+   같은 모양으로 보여 준다. 1곳 이상 잡혔을 때만 팝업을 열고, 없으면 아무것도 띄우지 않는다. */
+const POI_CATEGORY_CODES = [
+  "PM9", "CS2", "FD6", "CE7", "HP8", "MT1", "BK9", "PK6",
+  "AG2", "OL7", "CT1", "PO3", "SC4", "AC5", "SW8", "AD5"
+];
+const POI_MAX_RESULTS = 5;
+let poiInfoOverlay = null;
+let poiSeq = 0;
+let poiOverlayClickAt = 0;
+
+// 팝업·핀·버튼을 누른 클릭은 지도 클릭으로 처리하지 않는다(pointerdown이 먼저 오므로 시각만 기록).
+function poiMarkOverlayClick(e) {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  if (t.closest(".sr-pin-wrap, .nb-info-wrap, .iw-wrap, .nb-pin-wrap, .ly-pin-wrap, .ly-info-wrap, .dist-sum-wrap, .lp-pop-wrap, .lp-pin-wrap, .map-fab-group, #nbStack, .dist-panel, .panel-restore, .sidebar")) {
+    poiOverlayClickAt = Date.now();
   }
+}
+document.addEventListener("pointerdown", poiMarkOverlayClick, true);
+if (window.PointerEvent === undefined) {
+  document.addEventListener("touchstart", poiMarkOverlayClick, { capture: true, passive: true });
+  document.addEventListener("mousedown", poiMarkOverlayClick, true);
+}
+
+function poiRadiusForZoom() {
+  let lv = 4;
+  try { lv = map.getLevel(); } catch (_) {}
+  if (lv <= 3) return 20;
+  if (lv >= 5) return 40;
+  return 30;
+}
+
+function closePoiInfo() {
+  if (poiInfoOverlay) {
+    poiInfoOverlay.setMap(null);
+    poiInfoOverlay = null;
+  }
+}
+
+function cancelPoiInfo() {
+  poiSeq++;
+  closePoiInfo();
+}
+
+function searchPoiAt(latlng) {
+  if (!ps || !map || !latlng) return;
+  cancelPoiInfo();
+  const seq = ++poiSeq;
+  const radius = poiRadiusForZoom();
+  const found = new Map();
+  let pending = POI_CATEGORY_CODES.length;
+  let settled = false;
+  let loadingShown = false;
+  const loadingTimer = setTimeout(() => {
+    if (seq !== poiSeq || settled) return;
+    loadingShown = true;
+    nbToast("주변 대표 상호를 찾는 중…");
+  }, 350);
+
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(loadingTimer);
+    if (seq !== poiSeq) return;
+    const list = Array.from(found.values())
+      .filter(p => p._dist <= radius)
+      .sort((a, b) => a._dist - b._dist)
+      .slice(0, POI_MAX_RESULTS);
+    if (!list.length) {
+      if (loadingShown) nbToast("주변 " + radius + "m 안에 대표 상호가 없어요");
+      return;
+    }
+    openPoiInfo(list, latlng, radius);
+  };
+
+  let sortByDist;
+  try { sortByDist = kakao.maps.services.SortBy.DISTANCE; } catch (_) {}
+  const opts = {
+    location: latlng,
+    radius: radius,
+    size: POI_MAX_RESULTS
+  };
+  if (sortByDist) opts.sort = sortByDist;
+  POI_CATEGORY_CODES.forEach(code => {
+    let called = false;
+    const cb = (data, status) => {
+      if (called) return;
+      called = true;
+      if (seq === poiSeq && status === kakao.maps.services.Status.OK && data && data.length) {
+        data.forEach(p => {
+          const lat = Number(p.y), lng = Number(p.x);
+          if (!isFinite(lat) || !isFinite(lng)) return;
+          const dist = distHaversine(latlng, new kakao.maps.LatLng(lat, lng));
+          const key = p.id || (p.place_name + "|" + lat + "|" + lng);
+          const prev = found.get(key);
+          if (!prev || dist < prev._dist) found.set(key, Object.assign({}, p, { _dist: dist }));
+        });
+      }
+      pending--;
+      if (pending === 0) finish();
+    };
+    try {
+      ps.categorySearch(code, cb, Object.assign({}, opts));
+    } catch (_) {
+      cb(null, "ERROR");
+    }
+  });
+  if (!POI_CATEGORY_CODES.length) finish();
+}
+
+function openPoiInfo(list, atLatLng, radius) {
+  closeNearbyInfo();
+  closeLayerInfo();
+  closeSearchInfo();
+  closeMarkerInfo();
+  closePoiInfo();
+
+  const card = document.createElement("div");
+  card.className = "ly-info-card poi-info-card";
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "nb-info-x";
+  closeBtn.textContent = "✕";
+  closeBtn.setAttribute("aria-label", "상세정보 닫기");
+  closeBtn.title = "닫기";
+  closeBtn.addEventListener("click", (e) => { e.stopPropagation(); cancelPoiInfo(); });
+  card.appendChild(closeBtn);
+  const scroll = document.createElement("div");
+  scroll.className = "ly-info-scroll";
+  card.appendChild(scroll);
+
+  const sec = document.createElement("div");
+  sec.className = "ly-sec poi-sec";
+  const head = document.createElement("div");
+  head.className = "ly-sec-head";
+  const titleEl = document.createElement("span");
+  titleEl.className = "poi-sec-title";
+  const firstName = list[0].place_name || "주변 상호";
+  titleEl.textContent = list.length === 1 ? firstName : firstName + " 외 " + (list.length - 1) + "곳";
+  const cnt = document.createElement("span");
+  cnt.className = "ly-sec-count";
+  cnt.textContent = list.length + "건";
+  head.appendChild(titleEl);
+  head.appendChild(cnt);
+  sec.appendChild(head);
+  const src = document.createElement("div");
+  src.className = "ly-sec-src";
+  src.textContent = "📍 클릭 지점 반경 " + radius + "m · 가까운 순";
+  sec.appendChild(src);
+
+  list.forEach(p => {
+    const itemEl = document.createElement("div");
+    itemEl.className = "ly-item";
+    const headEl = document.createElement("div");
+    headEl.className = "ly-item-head";
+    const nameEl = document.createElement("div");
+    nameEl.className = "ly-item-name";
+    nameEl.textContent = p.place_name || "이름 없음";
+    headEl.appendChild(nameEl);
+    const bizName = String(p.place_name || "").trim();
+    if (bizName) {
+      const bizLink = document.createElement("a");
+      bizLink.className = "ly-biz-link";
+      bizLink.href = "https://bolta.io/biz?q=" + encodeURIComponent(bizName);
+      bizLink.target = "_blank";
+      bizLink.rel = "noopener noreferrer";
+      bizLink.textContent = "사업자정보 조회";
+      bizLink.title = "볼타에서 사업자정보 조회 (새 창)";
+      bizLink.setAttribute("aria-label", bizName + " 사업자정보 조회 (새 창)");
+      bizLink.addEventListener("click", (e) => { e.stopPropagation(); });
+      headEl.appendChild(bizLink);
+    }
+    itemEl.appendChild(headEl);
+
+    const catParts = (p.category_name || "").split(">").map(s => s.trim()).filter(Boolean);
+    const catText = catParts.length ? catParts.slice(-2).join(" · ") : (p.category_group_name || "");
+    const catRow = document.createElement("div");
+    catRow.className = "poi-item-catrow";
+    if (catText) {
+      const catEl = document.createElement("span");
+      catEl.className = "poi-item-cat";
+      catEl.textContent = catText;
+      catRow.appendChild(catEl);
+    }
+    const distEl = document.createElement("span");
+    distEl.className = "poi-item-dist";
+    distEl.textContent = Math.round(p._dist) + "m";
+    catRow.appendChild(distEl);
+    itemEl.appendChild(catRow);
+
+    const addr = p.road_address_name || p.address_name || "";
+    if (addr) {
+      const addrEl = document.createElement("div");
+      addrEl.className = "ly-item-addr";
+      addrEl.textContent = "📍 " + addr;
+      itemEl.appendChild(addrEl);
+    }
+    if (p.phone) {
+      const phoneEl = document.createElement("div");
+      phoneEl.className = "poi-item-phone";
+      phoneEl.appendChild(document.createTextNode("☎ "));
+      const tel = document.createElement("a");
+      tel.href = "tel:" + String(p.phone).replace(/[^0-9+]/g, "");
+      tel.textContent = p.phone;
+      phoneEl.appendChild(tel);
+      itemEl.appendChild(phoneEl);
+    }
+
+    const acts = document.createElement("div");
+    acts.className = "ly-item-acts";
+    if (!isSharedView) {
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "ly-act-btn ly-act-save";
+      saveBtn.textContent = "내 지도에 저장";
+      saveBtn.addEventListener("click", (e) => { e.stopPropagation(); poiSaveToMyMap(p); });
+      acts.appendChild(saveBtn);
+    }
+    const rvBtn = document.createElement("button");
+    rvBtn.type = "button";
+    rvBtn.className = "ly-act-btn ly-act-rv";
+    rvBtn.textContent = "로드뷰";
+    rvBtn.addEventListener("click", (e) => { e.stopPropagation(); openRoadview(Number(p.y), Number(p.x), p.place_name || "로드뷰"); });
+    acts.appendChild(rvBtn);
+    if (p.place_url) {
+      const kLink = document.createElement("a");
+      kLink.className = "ly-act-btn ly-act-kakao";
+      kLink.href = p.place_url;
+      kLink.target = "_blank";
+      kLink.rel = "noopener noreferrer";
+      kLink.textContent = "카카오맵 상세보기";
+      kLink.addEventListener("click", (e) => { e.stopPropagation(); });
+      acts.appendChild(kLink);
+    }
+    itemEl.appendChild(acts);
+    sec.appendChild(itemEl);
+  });
+  scroll.appendChild(sec);
+
+  ["click", "mousedown", "touchstart", "wheel"].forEach(evt => {
+    card.addEventListener(evt, e => e.stopPropagation(), evt === "touchstart" || evt === "wheel" ? { passive: true } : undefined);
+  });
+
+  poiInfoOverlay = mountLyInfoCard(card, scroll, atLatLng);
+}
+
+function poiSaveToMyMap(p) {
+  const lat = Number(Number(p.y).toFixed(6));
+  const lng = Number(Number(p.x).toFixed(6));
+  const title = p.place_name || "장소";
+  const dup = saved.some(x => x.title === title && Math.abs(x.lat - lat) < 0.00001 && Math.abs(x.lng - lng) < 0.00001);
+  if (dup) {
+    nbToast("이미 내 지도에 저장된 장소예요");
+    return;
+  }
+  const addr = p.road_address_name || p.address_name || "";
+  const memo = [addr, p.phone].filter(Boolean).join(" / ");
+  saved.unshift({ id: Date.now(), title: title, memo: memo, lat: lat, lng: lng, share: true });
+  saveStore();
+  viewMarkers = saved;
+  renderAll(false);
+  nbToast("✅ 내 지도에 저장했어요 · " + title);
 }
 
 function layerSaveToMyMap(it, key) {
