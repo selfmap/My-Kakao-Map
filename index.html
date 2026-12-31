@@ -3218,6 +3218,12 @@ function searchPoiAt(latlng) {
       if (loadingShown) nbToast("주변 " + radius + "m 안에 대표 상호가 없어요");
       return;
     }
+    if (loadingShown) {
+      // 팝업이 뜬 뒤에는 '찾는 중…' 토스트가 남아 있지 않게 바로 숨긴다.
+      clearTimeout(nbToastTimer);
+      const toastEl = document.getElementById("nbToast");
+      if (toastEl) toastEl.classList.remove("open");
+    }
     openPoiInfo(list, latlng, radius);
   };
 
