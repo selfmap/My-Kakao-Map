@@ -435,8 +435,8 @@
   }
   .ly-act-save { background: #1d4ed8; color: #ffffff; }
   .ly-act-rv { background: #dbeafe; color: #1d4ed8; }
-  /* 점포 항목 상단: 상호명(왼쪽) + 사업자정보 조회 버튼(오른쪽) */
-  .ly-item-head { display: flex; align-items: flex-start; gap: 6px; }
+  /* 점포 항목 상단: 상호명(왼쪽) + 사업자정보 조회 버튼(오른쪽) — 우측 32px(터치 38px)은 ✕ 닫기 버튼 자리와 맞춘 여백 */
+  .ly-item-head { display: flex; align-items: flex-start; gap: 6px; padding-right: 32px; }
   .ly-item-head .ly-item-name { flex: 1 1 auto; min-width: 0; }
   .ly-biz-link {
     flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px;
@@ -449,10 +449,8 @@
   .ly-biz-link:hover { background: #dbeafe; }
   .ly-biz-link:active { background: #bfdbfe; }
   .ly-biz-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
-  /* 카드 맨 첫 점포의 상단 줄은 우측 상단 ✕ 닫기 버튼 자리만큼 비워 겹침 방지 */
-  .ly-item-first .ly-item-head { padding-right: 32px; }
   @media (pointer: coarse) {
-    .ly-item-first .ly-item-head { padding-right: 38px; }
+    .ly-item-head { padding-right: 38px; }
   }
 
   /* ===== 거리 측정(줄자) ===== */
@@ -2954,7 +2952,6 @@ function openLayerInfo(group, pinOverlay) {
   scroll.className = "ly-info-scroll";
   card.appendChild(scroll);
 
-  let firstItem = true;
   LAYER_KEYS.forEach(key => {
     const L = LAYER_DEFS[key];
     const items = group.items[key].slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -2980,8 +2977,7 @@ function openLayerInfo(group, pinOverlay) {
     }
     items.forEach(it => {
       const itemEl = document.createElement("div");
-      itemEl.className = "ly-item" + (firstItem ? " ly-item-first" : "");
-      firstItem = false;
+      itemEl.className = "ly-item";
       const headEl = document.createElement("div");
       headEl.className = "ly-item-head";
       const nameEl = document.createElement("div");
